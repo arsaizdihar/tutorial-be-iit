@@ -10,3 +10,6 @@ if (!connectionString) {
 
 const client = postgres(connectionString);
 export const db = drizzle(client, { schema });
+
+export type Database = typeof db;
+export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];

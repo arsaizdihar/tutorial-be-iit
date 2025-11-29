@@ -1,9 +1,9 @@
 import { and, desc, eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type Transaction } from "@/db";
 import { type Evidence, evidence, type NewEvidence } from "@/db/schema";
 
-async function findAll(userId: string): Promise<Evidence[]> {
-  return db.query.evidence.findMany({
+async function findAll(userId: string, tx?: Transaction): Promise<Evidence[]> {
+  return (tx ?? db).query.evidence.findMany({
     where: eq(evidence.userId, userId),
     orderBy: [desc(evidence.createdAt)],
   });
@@ -12,8 +12,9 @@ async function findAll(userId: string): Promise<Evidence[]> {
 async function findByCaseId(
   caseId: number,
   userId: string,
+  tx?: Transaction
 ): Promise<Evidence[]> {
-  return db.query.evidence.findMany({
+  return (tx ?? db).query.evidence.findMany({
     where: and(eq(evidence.caseId, caseId), eq(evidence.userId, userId)),
     orderBy: [desc(evidence.createdAt)],
   });
@@ -22,14 +23,18 @@ async function findByCaseId(
 async function findById(
   id: number,
   userId: string,
+  tx?: Transaction
 ): Promise<Evidence | undefined> {
-  return db.query.evidence.findFirst({
+  return (tx ?? db).query.evidence.findFirst({
     where: and(eq(evidence.id, id), eq(evidence.userId, userId)),
   });
 }
 
-async function create(data: NewEvidence): Promise<Evidence> {
-  const [newEvidence] = await db.insert(evidence).values(data).returning();
+async function create(data: NewEvidence, tx?: Transaction): Promise<Evidence> {
+  const [newEvidence] = await (tx ?? db)
+    .insert(evidence)
+    .values(data)
+    .returning();
   return newEvidence;
 }
 
@@ -37,13 +42,14 @@ async function update(
   id: number,
   userId: string,
   data: Partial<NewEvidence>,
+  tx?: Transaction
 ): Promise<Evidence | undefined> {
-  const existingEvidence = await findById(id, userId);
+  const existingEvidence = await findById(id, userId, tx);
   if (!existingEvidence) {
     return undefined;
   }
 
-  const [updated] = await db
+  const [updated] = await (tx ?? db)
     .update(evidence)
     .set({ ...data, updatedAt: new Date() })
     .where(eq(evidence.id, id))
@@ -55,8 +61,9 @@ async function update(
 async function updateStatus(
   id: number,
   status: "UPLOADING" | "PROCESSING" | "READY",
+  tx?: Transaction
 ): Promise<Evidence | undefined> {
-  const [updated] = await db
+  const [updated] = await (tx ?? db)
     .update(evidence)
     .set({ status, updatedAt: new Date() })
     .where(eq(evidence.id, id))
@@ -65,14 +72,20 @@ async function updateStatus(
   return updated;
 }
 
-async function remove(id: number, userId: string): Promise<boolean> {
-  const existingEvidence = await findById(id, userId);
-  if (!existingEvidence) {
-    return false;
-  }
+async function remove(
+  id: number,
+  userId: string,
+  tx?: Transaction
+): Promise<boolean> {
+  return (tx ?? db).transaction(async (innerTx) => {
+    const existingEvidence = await findById(id, userId, innerTx);
+    if (!existingEvidence) {
+      return false;
+    }
 
-  await db.delete(evidence).where(eq(evidence.id, id));
-  return true;
+    await innerTx.delete(evidence).where(eq(evidence.id, id));
+    return true;
+  });
 }
 
 export const evidenceRepository = {
